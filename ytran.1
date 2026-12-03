@@ -26,9 +26,9 @@ Failed downloads are re-queued at the back of the list (circular queue)
 and retried until 4 consecutive failures at the backoff ceiling.
 .SH CONFIGURATION
 The models, their endpoints, keys and prices, and the default model are read from
-.IR $XDG_CONFIG_HOME/ytran/ytran.toml ,
+.IR $XDG_CONFIG_HOME/ytran/ytran.conf ,
 described in
-.BR ytran.toml (5).
+.BR ytran.conf (5).
 Options
 .RB ( \-\-model ", " \-\-pro ", " \-\-api\-key ", ...)"
 override it.
@@ -184,9 +184,9 @@ DeepSeek API key (used when model starts with
 Anthropic API key (used when model starts with
 .BR claude- ).
 .TP
-.I $XDG_CONFIG_HOME/ytran/ytran.toml
+.I $XDG_CONFIG_HOME/ytran/ytran.conf
 The configuration; see
-.BR ytran.toml (5).
+.BR ytran.conf (5).
 .SH DATABASE
 The database at
 .I ~/.local/share/ytran/youtube-transcripts.db
@@ -220,7 +220,7 @@ Cursor position for resuming interrupted batch operations.
 browse-sqlite3 display preferences, including the default sort
 .BR "row_sort:videos = [[\"updated_at\",\"DESC\"]]" .
 .SH SEE ALSO
-.BR ytran.toml (5),
+.BR ytran.conf (5),
 .BR yt\-dlp (1)
 \(em used for expanding channel URLs to video lists.
 .SH AUTHOR

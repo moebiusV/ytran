@@ -44,9 +44,9 @@ typedef struct {
 	int backoff_mult, decrease;
 } Backoff;
 
-/* ── Model configuration (ytran.toml, see ytran.toml(5); struct model_config is in ytran_conf.h) ── */
+/* ── Model configuration (ytran.conf, see ytran.conf(5); struct model_config is in ytran_conf.h) ── */
 
-static struct ytran_conf conf;             /* what ytran.toml says */
+static struct ytran_conf conf;             /* what ytran.conf says */
 static struct model_config *models = NULL;  /* conf.models, once the file is read */
 static bool conf_loaded = false;
 
@@ -976,14 +976,14 @@ static char *config_dir(void)
 	return dir;
 }
 
-/* Read $XDG_CONFIG_HOME/ytran/ytran.toml, else PREFIX/share/ytran/ytran.toml, once.  A file that is
+/* Read $XDG_CONFIG_HOME/ytran/ytran.conf, else PREFIX/share/ytran/ytran.conf, once.  A file that is
    there but wrong stops ytran; no file leaves the compiled defaults. */
 static void load_models_file(void)
 {
 	if (conf_loaded) return;
 	conf_loaded = true;
 	char path[512], err[1200];
-	snprintf(path, sizeof(path), "%s/ytran.toml", config_dir());
+	snprintf(path, sizeof(path), "%s/ytran.conf", config_dir());
 	int r = ytran_conf_read(path, &conf, err, sizeof(err));
 	if (r < 0 && errno == ENOENT) {
 		/* the files of ytran 1.1 and before are not read: say so once */
@@ -992,10 +992,10 @@ static void load_models_file(void)
 		for (int i = 0; i < 2; i++) {
 			snprintf(old, sizeof(old), "%s/%s", config_dir(), names[i]);
 			if (access(old, F_OK) == 0)
-				fprintf(stderr, "ytran: %s is no longer read; its settings go in %s (see ytran.toml(5))\n",
+				fprintf(stderr, "ytran: %s is no longer read; its settings go in %s (see ytran.conf(5))\n",
 				        old, path);
 		}
-		snprintf(path, sizeof(path), "%s/share/ytran/ytran.toml", PREFIX);
+		snprintf(path, sizeof(path), "%s/share/ytran/ytran.conf", PREFIX);
 		r = ytran_conf_read(path, &conf, err, sizeof(err));
 	}
 	if (r < 0 && errno != ENOENT) {
@@ -1967,7 +1967,7 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* The default model: default = "..." in ytran.toml */
+	/* The default model: default = "..." in ytran.conf */
 	load_models_file();
 	if (!model_from_cli) {
 		const char *def = conf.default_model;
@@ -2047,7 +2047,7 @@ int main(int argc, char **argv)
 				if (!k) {
 					fprintf(stderr, "Error: %s not found (model %s requires it)\n",
 						want, model);
-					fprintf(stderr, "Use --api-key FILE or configure [%s] in ~/.config/ytran/ytran.toml\n",
+					fprintf(stderr, "Use --api-key FILE or configure [%s] in ~/.config/ytran/ytran.conf\n",
 						find_model(model) ? find_model(model)->section : "pro");
 					return 1;
 				}

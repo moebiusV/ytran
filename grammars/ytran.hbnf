@@ -1,4 +1,4 @@
-; ytran.toml -- the configuration file of ytran(1), as an hbnf grammar.  ytran.toml(5) says the same.
+; ytran.conf -- the configuration file of ytran(1), as an hbnf grammar.  ytran.conf(5) says the same.
 ;
 ; This is the source of src/ytran_conf.c, which was generated from it by the hbnf parser generator
 ; meta compiler (https://github.com/moebiusV/hbnf).  The package does not need hbnf to be built: the
@@ -175,7 +175,7 @@ static int yc_keyval(struct yc_walk *w, const keyval_t *kv)
 	size_t i;
 	int r = 0;
 	if (kv->key.key_1.head)
-		return yc_fail(w, at, "%s", "dotted keys are not used in ytran.toml");
+		return yc_fail(w, at, "%s", "dotted keys are not used in ytran.conf");
 	k = yc_key(at);
 	if (!m) {
 		if (strcmp(k, "default") != 0)
@@ -216,9 +216,9 @@ static int yc_table(struct yc_walk *w, const table_t *t)
 	struct model_config *m;
 	char *k;
 	if (t->kind == TABLE_OP1)
-		return yc_fail(w, at, "%s", "[[...]], an array of tables, is not used in ytran.toml");
+		return yc_fail(w, at, "%s", "[[...]], an array of tables, is not used in ytran.conf");
 	if (t->key.key_1.head)
-		return yc_fail(w, at, "%s", "a dotted table name is not used in ytran.toml");
+		return yc_fail(w, at, "%s", "a dotted table name is not used in ytran.conf");
 	k = yc_key(at);
 	for (m = w->conf->models; m; m = m->next)
 		if (strcmp(m->section, k) == 0) {

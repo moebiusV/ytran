@@ -1,4 +1,4 @@
-/* conf_test FILE -- read FILE as ytran.toml and print what ytran takes from it, or the error. */
+/* conf_test FILE -- read FILE as ytran.conf and print what ytran takes from it, or the error. */
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,1 +1,1 @@
-tests/conf/bad-default-twice.toml:2:1: default is given twice
+tests/conf/bad-default-twice.conf:2:1: default is given twice

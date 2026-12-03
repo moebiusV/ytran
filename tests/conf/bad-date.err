@@ -1,1 +1,1 @@
-tests/conf/bad-date.toml:2:1: input_price must be a number
+tests/conf/bad-date.conf:2:1: input_price must be a number

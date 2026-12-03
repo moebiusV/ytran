@@ -2,8 +2,8 @@ ytran NEWS
 
 2026-12-02  Version 1.2
 
-  * The configuration is one TOML file, $XDG_CONFIG_HOME/ytran/ytran.toml
-    (ytran.toml(5)): default = "..." and one [table] per model.  The INI
+  * The configuration is one TOML file, $XDG_CONFIG_HOME/ytran/ytran.conf
+    (ytran.conf(5)): default = "..." and one [table] per model.  The INI
     models file and the default file of 1.1 are no longer read; ytran says
     so when it finds them.  To convert: quote the string values, and put
     the default model in a default key at the top.

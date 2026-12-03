@@ -1,1 +1,1 @@
-tests/conf/bad-unknown-key.toml:2:1: unknown key nmae
+tests/conf/bad-unknown-key.conf:2:1: unknown key nmae

@@ -1,20 +1,20 @@
-.TH YTRAN.TOML 5 "December 2026" "ytran 1.2" "File Formats"
+.TH YTRAN.CONF 5 "December 2026" "ytran 1.2" "File Formats"
 .SH NAME
-ytran.toml \- ytran configuration file
+ytran.conf \- ytran configuration file
 .SH SYNOPSIS
-.I $XDG_CONFIG_HOME/ytran/ytran.toml
+.I $XDG_CONFIG_HOME/ytran/ytran.conf
 .SH DESCRIPTION
-.B ytran.toml
+.B ytran.conf
 names the models
 .BR ytran (1)
 can use, where each is reached, its key and its prices, and the model used when no option names one.
 It is read when ytran starts:
-.I $XDG_CONFIG_HOME/ytran/ytran.toml
-.RI ( ~/.config/ytran/ytran.toml
+.I $XDG_CONFIG_HOME/ytran/ytran.conf
+.RI ( ~/.config/ytran/ytran.conf
 when
 .B XDG_CONFIG_HOME
 is unset or not an absolute path), else
-.IR PREFIX/share/ytran/ytran.toml .
+.IR PREFIX/share/ytran/ytran.conf .
 Without either, ytran uses its compiled defaults.
 .PP
 The file is TOML 1.0.
@@ -102,7 +102,7 @@ output_price = 15.0
 .EE
 .SH FILES
 .TP
-.I PREFIX/share/ytran/ytran.toml
+.I PREFIX/share/ytran/ytran.conf
 The installed example, read when the user has none.
 .SH HISTORY
 ytran 1.1 and earlier read
@@ -111,7 +111,7 @@ ytran 1.1 and earlier read
 .I default
 (one name) in the same directory.
 ytran 1.2 reads neither, and says so when it finds them and no
-.BR ytran.toml .
+.BR ytran.conf .
 To convert: quote every string value, and move the name in
 .I default
 to a

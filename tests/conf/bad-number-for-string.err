@@ -1,1 +1,1 @@
-tests/conf/bad-number-for-string.toml:2:1: name must be a string
+tests/conf/bad-number-for-string.conf:2:1: name must be a string

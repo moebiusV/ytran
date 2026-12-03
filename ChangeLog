@@ -1,5 +1,10 @@
 2026-12-02  David Walther
 
+	* The configuration file is ytran.conf, not ytran.toml (it is still TOML): ytran.conf.5,
+	examples/ytran.conf and tests/conf/*.conf renamed, and every mention.
+
+2026-12-02  David Walther
+
 	* grammars/ytran.hbnf: new, the format of ytran.toml and the walk of its tree; toml.hbnf,
 	toml-tokens.hbnf, common.hbnf, ascii.hbnf: from hbnf, included by it.
 	* src/ytran_conf.c: new, generated from it by tools/regen-parsers.sh (make regen-parsers).

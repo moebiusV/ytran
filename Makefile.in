@@ -49,15 +49,15 @@ install: src/ytran
 	install -d $(DESTDIR)$(MANDIR)
 	install -m 644 ytran.1 $(DESTDIR)$(MANDIR)/ytran.1
 	install -d $(DESTDIR)$(MAN5DIR)
-	install -m 644 ytran.toml.5 $(DESTDIR)$(MAN5DIR)/ytran.toml.5
+	install -m 644 ytran.conf.5 $(DESTDIR)$(MAN5DIR)/ytran.conf.5
 	install -d $(DESTDIR)$(DATADIR)
-	install -m 644 examples/ytran.toml $(DESTDIR)$(DATADIR)/ytran.toml
+	install -m 644 examples/ytran.conf $(DESTDIR)$(DATADIR)/ytran.conf
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/ytran
 	rm -f $(DESTDIR)$(MANDIR)/ytran.1
-	rm -f $(DESTDIR)$(MAN5DIR)/ytran.toml.5
-	rm -f $(DESTDIR)$(DATADIR)/ytran.toml
+	rm -f $(DESTDIR)$(MAN5DIR)/ytran.conf.5
+	rm -f $(DESTDIR)$(DATADIR)/ytran.conf
 
 clean:
 	rm -f src/ytran src/ytran_conf.o tests/conf_test
@@ -74,7 +74,7 @@ check: src/ytran tests/conf_test
 dist:
 	rm -rf ytran-1.2
 	mkdir -p ytran-1.2/src/deps/cjson ytran-1.2/contrib ytran-1.2/grammars ytran-1.2/tools ytran-1.2/tests/conf ytran-1.2/examples
-	cp configure Makefile.in requirements.txt README.md COPYING AUTHORS NEWS ChangeLog INSTALL ytran.1 ytran.toml.5 ytran-1.2/
+	cp configure Makefile.in requirements.txt README.md COPYING AUTHORS NEWS ChangeLog INSTALL ytran.1 ytran.conf.5 ytran-1.2/
 	cp contrib/ytran.py ytran-1.2/contrib/
 	cp src/ytran.c src/ytran_conf.c src/ytran_conf.h ytran-1.2/src/
 	cp src/deps/cjson/cJSON.c src/deps/cjson/cJSON.h ytran-1.2/src/deps/cjson/
@@ -82,7 +82,7 @@ dist:
 	cp tools/regen-parsers.sh ytran-1.2/tools/
 	cp tests/conf_test.c tests/conf.sh ytran-1.2/tests/
 	cp tests/conf/* ytran-1.2/tests/conf/
-	cp examples/ytran.toml ytran-1.2/examples/
+	cp examples/ytran.conf ytran-1.2/examples/
 	tar czf ytran-1.2.tar.gz ytran-1.2
 	rm -rf ytran-1.2
 	@echo "Created ytran-1.2.tar.gz"

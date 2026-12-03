@@ -1,1 +1,1 @@
-tests/conf/bad-inline.toml:2:1: name must be a string
+tests/conf/bad-inline.conf:2:1: name must be a string

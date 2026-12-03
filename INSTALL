@@ -8,7 +8,7 @@ Prerequisites:
   - yt-dlp, to expand channel URLs (at run time)
 
 hbnf (https://github.com/moebiusV/hbnf) is not needed: the parser of
-ytran.toml that it generates from grammars/ytran.hbnf is committed.  It is
+ytran.conf that it generates from grammars/ytran.hbnf is committed.  It is
 needed only to regenerate that parser after changing the grammar:
 
   make regen-parsers HBNF=/path/to/hbnf HBNF_TEMPLATES=/path/to/hbnf/templates
@@ -55,11 +55,11 @@ API Keys:
 
 Configuration:
 
-  make install puts an example in PREFIX/share/ytran/ytran.toml, read when
+  make install puts an example in PREFIX/share/ytran/ytran.conf, read when
   you have none of your own.  To change it:
 
     mkdir -p ~/.config/ytran
-    cp PREFIX/share/ytran/ytran.toml ~/.config/ytran/ytran.toml
+    cp PREFIX/share/ytran/ytran.conf ~/.config/ytran/ytran.conf
 
-  ytran.toml(5) describes it.  ytran 1.1's models and default files are not
-  read by 1.2; see the HISTORY section of ytran.toml(5) to convert them.
+  ytran.conf(5) describes it.  ytran 1.1's models and default files are not
+  read by 1.2; see the HISTORY section of ytran.conf(5) to convert them.

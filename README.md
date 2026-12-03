@@ -25,9 +25,9 @@ See [INSTALL](INSTALL) for details.
 
 ## Configuration
 
-`$XDG_CONFIG_HOME/ytran/ytran.toml` (default `~/.config/ytran/ytran.toml`),
+`$XDG_CONFIG_HOME/ytran/ytran.conf` (default `~/.config/ytran/ytran.conf`),
 in TOML, names the models, and the one used when no option names one;
-`ytran.toml(5)` describes it and `examples/ytran.toml` is a full example:
+`ytran.conf(5)` describes it and `examples/ytran.conf` is a full example:
 
 ```toml
 default = "sonnet"

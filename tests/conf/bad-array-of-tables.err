@@ -1,1 +1,1 @@
-tests/conf/bad-array-of-tables.toml:1:3: [[...]], an array of tables, is not used in ytran.toml
+tests/conf/bad-array-of-tables.conf:1:3: [[...]], an array of tables, is not used in ytran.conf

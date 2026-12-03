@@ -1,1 +1,1 @@
-tests/conf/bad-boolean.toml:1:1: default must be a string
+tests/conf/bad-boolean.conf:1:1: default must be a string

@@ -1,1 +1,1 @@
-tests/conf/bad-top-key.toml:1:1: unknown key model (before the first table only default is known)
+tests/conf/bad-top-key.conf:1:1: unknown key model (before the first table only default is known)
