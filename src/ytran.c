@@ -15,6 +15,8 @@
 #include <curl/curl.h>
 #include <sqlite3.h>
 #include <cjson/cJSON.h>
+#include <errno.h>
+#include "ytran_conf.h"
 
 /* ── Types ── */
 
@@ -42,19 +44,11 @@ typedef struct {
 	int backoff_mult, decrease;
 } Backoff;
 
-/* ── Model configuration (loaded from ~/.config/ytran/models) ── */
+/* ── Model configuration (ytran.toml, see ytran.toml(5); struct model_config is in ytran_conf.h) ── */
 
-struct model_config {
-	char *section;       /* [pro] */
-	char *name;          /* deepseek-v4-pro */
-	char *endpoint;      /* API endpoint URL */
-	char *api_key;       /* raw key string */
-	char *api_key_file;  /* path to key file */
-	double pi, pcw, pcr, po;  /* pricing: input, cache_write, cache_read, output */
-	struct model_config *next;
-};
-
-static struct model_config *models = NULL;  /* linked list from models file */
+static struct ytran_conf conf;             /* what ytran.toml says */
+static struct model_config *models = NULL;  /* conf.models, once the file is read */
+static bool conf_loaded = false;
 
 /* Compiled fallback pricing — used when model not found in config file.
    ($/MTok): input, cache_write, cache_read, output */
@@ -200,7 +194,7 @@ static char *read_file_trimmed(const char *path)
 static char *xdg_data_home(void)
 {
 	const char *env = getenv("XDG_DATA_HOME");
-	if (env && *env) return strdup(env);
+	if (env && env[0] == '/') return strdup(env);  /* XDG: a relative path is ignored */
 	char *path = NULL;
 	if (asprintf(&path, "%s/.local/share", getenv("HOME")) < 0) return NULL;
 	return path;
@@ -969,83 +963,50 @@ static size_t stream_write_cb(void *ptr, size_t size, size_t nmemb, void *ud)
 	return total;
 }
 
-/* ── Model config file parser ── */
-
-static char *trim_line(char *s)
-{
-	while (*s == ' ' || *s == '\t') s++;
-	char *end = s + strlen(s) - 1;
-	while (end >= s && (*end == '\n' || *end == '\r' || *end == ' ' || *end == '\t'))
-		*(end--) = '\0';
-	return s;
-}
+/* ── The configuration file ── */
 
 static char *config_dir(void)
 {
 	static char dir[512];
 	const char *xdg = getenv("XDG_CONFIG_HOME");
-	if (xdg && *xdg)
+	if (xdg && xdg[0] == '/')  /* XDG: a relative path is ignored */
 		snprintf(dir, sizeof(dir), "%s/ytran", xdg);
 	else
 		snprintf(dir, sizeof(dir), "%s/.config/ytran", getenv("HOME"));
 	return dir;
 }
 
+/* Read $XDG_CONFIG_HOME/ytran/ytran.toml, else PREFIX/share/ytran/ytran.toml, once.  A file that is
+   there but wrong stops ytran; no file leaves the compiled defaults. */
 static void load_models_file(void)
 {
-	if (models) return;  /* already loaded */
-	char path[512];
-	snprintf(path, sizeof(path), "%s/models", config_dir());
-	FILE *f = fopen(path, "r");
-	if (!f) {
-		/* Fall back to system-installed models file */
-		snprintf(path, sizeof(path), "%s/share/ytran/models", PREFIX);
-		f = fopen(path, "r");
-	}
-	if (!f) return;
-
-	struct model_config *cur = NULL;
-	char line[512];
-	while (fgets(line, sizeof(line), f)) {
-		char *p = trim_line(line);
-		if (*p == '#' || *p == '\0') continue;
-		if (*p == '[') {
-			char *end = strchr(p + 1, ']');
-			if (!end) continue;
-			*end = '\0';
-			struct model_config *mc = calloc(1, sizeof(*mc));
-			mc->section = strdup(p + 1);
-			mc->next = models;
-			models = mc;
-			cur = mc;
-		} else if (cur) {
-			char *eq = strchr(p, '=');
-			if (!eq) continue;
-			*eq = '\0';
-			char *key = p;
-			char *val = trim_line(eq + 1);
-			/* trim trailing whitespace from key */
-			char *ke = key + strlen(key) - 1;
-			while (ke > key && (*ke == ' ' || *ke == '\t')) *(ke--) = '\0';
-			if (strcmp(key, "name") == 0)
-				cur->name = strdup(val);
-			else if (strcmp(key, "endpoint") == 0)
-				cur->endpoint = strdup(val);
-			else if (strcmp(key, "api_key") == 0)
-				cur->api_key = strdup(val);
-			else if (strcmp(key, "api_key_file") == 0)
-				cur->api_key_file = strdup(val);
-			else if (strcmp(key, "input_price") == 0)
-				cur->pi = atof(val);
-			else if (strcmp(key, "cache_write_price") == 0)
-				cur->pcw = atof(val);
-			else if (strcmp(key, "cache_read_price") == 0)
-				cur->pcr = atof(val);
-			else if (strcmp(key, "output_price") == 0)
-				cur->po = atof(val);
+	if (conf_loaded) return;
+	conf_loaded = true;
+	char path[512], err[1200];
+	snprintf(path, sizeof(path), "%s/ytran.toml", config_dir());
+	int r = ytran_conf_read(path, &conf, err, sizeof(err));
+	if (r < 0 && errno == ENOENT) {
+		/* the files of ytran 1.1 and before are not read: say so once */
+		char old[600];
+		const char *names[] = { "models", "default" };
+		for (int i = 0; i < 2; i++) {
+			snprintf(old, sizeof(old), "%s/%s", config_dir(), names[i]);
+			if (access(old, F_OK) == 0)
+				fprintf(stderr, "ytran: %s is no longer read; its settings go in %s (see ytran.toml(5))\n",
+				        old, path);
 		}
+		snprintf(path, sizeof(path), "%s/share/ytran/ytran.toml", PREFIX);
+		r = ytran_conf_read(path, &conf, err, sizeof(err));
 	}
-	fclose(f);
+	if (r < 0 && errno != ENOENT) {
+		fprintf(stderr, "ytran: %s: %s\n", path, strerror(errno));
+		exit(1);
+	}
+	if (r > 0) {
+		fprintf(stderr, "ytran: %s\n", err);
+		exit(1);
+	}
+	models = conf.models;
 }
 
 static struct model_config *find_model(const char *section_or_name)
@@ -1971,7 +1932,7 @@ int main(int argc, char **argv)
 		} else if ((v = is_arg_val(a, "--initial-delay"))) {
 			opt_initial_delay = atoi(v);
 		} else if (is_arg(a, "--version") || is_arg(a, "-V")) {
-			printf("ytran 1.1\n");
+			printf("ytran 1.2\n");
 			return 0;
 		} else if (is_arg(a, "--help") || is_arg(a, "-h")) {
 			printf("Usage: ytran [OPTIONS] [URL_OR_ID_OR_CHANNEL ...]\n"
@@ -2006,11 +1967,10 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* Read default model from $XDG_CONFIG_HOME/ytran/default (just a shortname) */
+	/* The default model: default = "..." in ytran.toml */
+	load_models_file();
 	if (!model_from_cli) {
-		char cfg_path[512];
-		snprintf(cfg_path, sizeof(cfg_path), "%s/default", config_dir());
-		char *def = read_file_trimmed(cfg_path);
+		const char *def = conf.default_model;
 		if (def) {
 			struct model_config *mc = find_model(def);
 			model = (mc && mc->name) ? mc->name : def;
@@ -2087,7 +2047,7 @@ int main(int argc, char **argv)
 				if (!k) {
 					fprintf(stderr, "Error: %s not found (model %s requires it)\n",
 						want, model);
-					fprintf(stderr, "Use --api-key FILE or configure [%s] in ~/.config/ytran/models\n",
+					fprintf(stderr, "Use --api-key FILE or configure [%s] in ~/.config/ytran/ytran.toml\n",
 						find_model(model) ? find_model(model)->section : "pro");
 					return 1;
 				}

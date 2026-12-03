@@ -1,0 +1,121 @@
+.TH YTRAN.TOML 5 "December 2026" "ytran 1.2" "File Formats"
+.SH NAME
+ytran.toml \- ytran configuration file
+.SH SYNOPSIS
+.I $XDG_CONFIG_HOME/ytran/ytran.toml
+.SH DESCRIPTION
+.B ytran.toml
+names the models
+.BR ytran (1)
+can use, where each is reached, its key and its prices, and the model used when no option names one.
+It is read when ytran starts:
+.I $XDG_CONFIG_HOME/ytran/ytran.toml
+.RI ( ~/.config/ytran/ytran.toml
+when
+.B XDG_CONFIG_HOME
+is unset or not an absolute path), else
+.IR PREFIX/share/ytran/ytran.toml .
+Without either, ytran uses its compiled defaults.
+.PP
+The file is TOML 1.0.
+Before the first table it may give one key:
+.TP
+.BI default " = STRING"
+The model used when no option names one: the name of a table below.
+.PP
+Each table
+.BI [ NAME ]
+is a model.
+.I NAME
+is what
+.BR \-\-model ,
+.BR \-\-pro ,
+.BR \-\-sonnet
+and the like, and
+.BR default ,
+refer to.
+Its keys, all optional:
+.TP
+.BI name " = STRING"
+The model string sent to the API.
+Default:
+.IR NAME .
+.TP
+.BI endpoint " = STRING"
+The API endpoint URL.
+Default: DeepSeek's for a name beginning
+.BR deepseek\- ,
+else Anthropic's.
+.TP
+.BI api_key " = STRING"
+The key itself.
+.TP
+.BI api_key_file " = STRING"
+A file holding the key, relative to
+.B $HOME
+unless it begins with
+.BR / .
+.TP
+.BI input_price " = NUMBER"
+.PD 0
+.TP
+.BI cache_write_price " = NUMBER"
+.TP
+.BI cache_read_price " = NUMBER"
+.TP
+.BI output_price " = NUMBER"
+.PD
+Prices in $/MTok, for the cost shown after each call; an integer or a float, not below 0.
+A model whose
+.B input_price
+and
+.B output_price
+are both absent or 0 uses the compiled prices.
+.PP
+Anything else TOML allows is refused, and ytran stops with the file, line and column:
+an unknown key, a key or a table given twice, a value of another type, an array of tables
+.RB ( [[ NAME ]]),
+dotted keys, arrays, inline tables, booleans, dates,
+.B inf
+and
+.BR nan .
+.PP
+The grammar of the file is
+.I grammars/ytran.hbnf
+in ytran's sources; the parser is generated from it by hbnf.
+.SH EXAMPLES
+.EX
+default = "sonnet"
+
+[pro]
+name = "deepseek-v4-pro"
+endpoint = "https://api.deepseek.com/anthropic/v1/messages"
+api_key_file = ".deepseek_api_key"
+input_price = 0.55
+output_price = 2.19
+
+[sonnet]
+name = "claude-sonnet-4-6"
+api_key_file = ".anthropic_api_key"
+input_price = 3.0
+output_price = 15.0
+.EE
+.SH FILES
+.TP
+.I PREFIX/share/ytran/ytran.toml
+The installed example, read when the user has none.
+.SH HISTORY
+ytran 1.1 and earlier read
+.I models
+(INI) and
+.I default
+(one name) in the same directory.
+ytran 1.2 reads neither, and says so when it finds them and no
+.BR ytran.toml .
+To convert: quote every string value, and move the name in
+.I default
+to a
+.B default
+key at the top.
+.SH SEE ALSO
+.BR ytran (1)

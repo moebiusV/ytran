@@ -1,0 +1,2 @@
+default -
+[only] name=- endpoint=- api_key=- api_key_file=- prices=0 0 0 0

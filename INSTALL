@@ -2,8 +2,16 @@ Installation Instructions
 ========================
 
 Prerequisites:
-  - Python 3.8 or later
-  - pip (Python package installer)
+  - a C17 compiler (cc, gcc or clang) and make
+  - libcurl and SQLite 3, with their headers (found with pkg-config)
+  - cJSON: the system's if pkg-config finds libcjson, else the copy in src/deps
+  - yt-dlp, to expand channel URLs (at run time)
+
+hbnf (https://github.com/moebiusV/hbnf) is not needed: the parser of
+ytran.toml that it generates from grammars/ytran.hbnf is committed.  It is
+needed only to regenerate that parser after changing the grammar:
+
+  make regen-parsers HBNF=/path/to/hbnf HBNF_TEMPLATES=/path/to/hbnf/templates
 
 Quick install:
 
@@ -44,3 +52,14 @@ API Keys:
   The chmod 600 sets permissions to -rw-------, meaning only your user
   can read or write the file.  Without this, other users on the system
   could read your API keys.  Never use 644 or 755 for secret files.
+
+Configuration:
+
+  make install puts an example in PREFIX/share/ytran/ytran.toml, read when
+  you have none of your own.  To change it:
+
+    mkdir -p ~/.config/ytran
+    cp PREFIX/share/ytran/ytran.toml ~/.config/ytran/ytran.toml
+
+  ytran.toml(5) describes it.  ytran 1.1's models and default files are not
+  read by 1.2; see the HISTORY section of ytran.toml(5) to convert them.

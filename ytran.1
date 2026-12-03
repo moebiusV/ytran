@@ -1,4 +1,4 @@
-.TH YTRAN 1 "May 2026" "ytran 1.1" "User Commands"
+.TH YTRAN 1 "December 2026" "ytran 1.2" "User Commands"
 .SH NAME
 ytran \- fetch and summarize YouTube video transcripts
 .SH SYNOPSIS
@@ -25,74 +25,15 @@ Multiple video URLs are also processed in batch mode with backoff.
 Failed downloads are re-queued at the back of the list (circular queue)
 and retried until 4 consecutive failures at the backoff ceiling.
 .SH CONFIGURATION
-.PP
-Configuration lives in
-.I $XDG_CONFIG_HOME/ytran/
-(default
-.IR ~/.config/ytran/ ).
-.SS Default model
-.PP
-.I ~/.config/ytran/default
-contains a single shortname (a section name from the models file):
-.PP
-.RS
-.nf
-\fBpro\fR
-.fi
-.RE
-.PP
-If absent, the compiled default
-.RB ( claude-sonnet-4-6 )
-is used.
-.SS Model definitions
-.PP
-.I ~/.config/ytran/models
-defines each model in INI-style sections:
-.PP
-.RS
-.nf
-\fB[pro]
-name = deepseek-v4-pro
-endpoint = https://api.deepseek.com/anthropic/v1/messages
-api_key_file = .deepseek_api_key
-input_price = 0.55
-output_price = 2.19
-
-[sonnet]
-name = claude-sonnet-4-6
-api_key_file = .anthropic_api_key
-input_price = 3.0
-output_price = 15.0\fR
-.fi
-.RE
-.PP
-Fields per section:
-.TP
-.B name
-Full model string sent to the API (defaults to section name).
-.TP
-.B endpoint
-API endpoint URL (auto-detected from name prefix if absent:
-.B deepseek-
-→ DeepSeek,
-.B claude-
-→ Anthropic).
-.TP
-.B api_key
-Raw API key string.
-.TP
-.B api_key_file
-Path to key file (resolved against
-.B $HOME
-if relative).
-.TP
-.B input_price ", " cache_write_price ", " cache_read_price ", " output_price
-Pricing in $/MTok for cost tracking (falls back to compiled defaults).
-.PP
-All fields are optional.
-CLI flags
-.RB ( \-\-model ", " \-\-api-key )
-override config values.
+The models, their endpoints, keys and prices, and the default model are read from
+.IR $XDG_CONFIG_HOME/ytran/ytran.toml ,
+described in
+.BR ytran.toml (5).
+Options
+.RB ( \-\-model ", " \-\-pro ", " \-\-api\-key ", ...)"
+override it.
+Without the file the compiled defaults are used
+.RB ( claude\-sonnet\-4\-6 ).
 .SH OPTIONS
 .TP
 .BR \-b ", " \-\-browse
@@ -243,12 +184,9 @@ DeepSeek API key (used when model starts with
 Anthropic API key (used when model starts with
 .BR claude- ).
 .TP
-.I ~/.config/ytran/default
-Contains the default model shortname (e.g.,
-.BR pro ).
-.TP
-.I ~/.config/ytran/models
-INI-style model definitions (endpoint, key, pricing per model).
+.I $XDG_CONFIG_HOME/ytran/ytran.toml
+The configuration; see
+.BR ytran.toml (5).
 .SH DATABASE
 The database at
 .I ~/.local/share/ytran/youtube-transcripts.db
@@ -282,6 +220,7 @@ Cursor position for resuming interrupted batch operations.
 browse-sqlite3 display preferences, including the default sort
 .BR "row_sort:videos = [[\"updated_at\",\"DESC\"]]" .
 .SH SEE ALSO
+.BR ytran.toml (5),
 .BR yt\-dlp (1)
 \(em used for expanding channel URLs to video lists.
 .SH AUTHOR

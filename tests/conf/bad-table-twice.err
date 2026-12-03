@@ -1,0 +1,1 @@
+tests/conf/bad-table-twice.toml:3:2: table [a] is given twice

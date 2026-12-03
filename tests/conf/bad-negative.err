@@ -1,0 +1,1 @@
+tests/conf/bad-negative.toml:2:1: output_price must be a number not below 0

@@ -1,0 +1,18 @@
+# strings: basic with escapes, literal, multi-line; numbers: integer, float, _, hex
+default = 'b'
+
+[a]
+name = "x\ty\u00e9\U0001F600\"q\\"
+endpoint = 'C:\no\escape'
+api_key = """
+line one\
+    and on"""
+api_key_file = '''
+raw "quotes"'''
+input_price = 1_000
+cache_write_price = 0x10
+cache_read_price = 2.5e-1
+output_price = 0
+
+["b"]   # a quoted table name
+"name" = "quoted key"

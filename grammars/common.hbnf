@@ -1,0 +1,26 @@
+; From hbnf (https://github.com/moebiusV/hbnf), grammars/common.hbnf at revision ee297c4, unchanged.
+; ISC licence, Copyright (c) 2026 David Walther.  ytran.hbnf includes it.
+; common.hbnf — the character classes and core rules any grammar shares.
+;
+; The RFC 5234 Appendix B.1 character classes (DIGIT, ALPHA, HEXDIG, ...) and
+; the one multi-character core rule, CRLF.  It includes ascii.hbnf for the
+; named ASCII characters, so a grammar that includes this one file gets the
+; whole set.
+
+include "ascii.hbnf"
+
+; --- RFC 5234 Appendix B.1 character classes (each matches one code point) ---
+DIGIT  = 0x30..0x39
+LOWER  = 0x61..0x7A
+UPPER  = 0x41..0x5A
+ALPHA  = 0x41..0x5A | 0x61..0x7A
+ALNUM  = 0x30..0x39 | 0x41..0x5A | 0x61..0x7A
+HEXDIG = 0x30..0x39 | 0x41..0x46 | 0x61..0x66
+BIT    = 0x30 | 0x31
+CHAR   = 0x01..0x7F
+CTL    = 0x00..0x1F | 0x7F
+VCHAR  = 0x21..0x7E
+OCTET  = 0x00..0xFF
+WSP    = SP | HTAB             ; white space
+
+CRLF = CR LF                   ; Internet standard newline

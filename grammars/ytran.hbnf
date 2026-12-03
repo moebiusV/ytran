@@ -1,0 +1,316 @@
+; ytran.toml -- the configuration file of ytran(1), as an hbnf grammar.  ytran.toml(5) says the same.
+;
+; This is the source of src/ytran_conf.c, which was generated from it by the hbnf parser generator
+; meta compiler (https://github.com/moebiusV/hbnf).  The package does not need hbnf to be built: the
+; generated file is committed.  Regenerate it with
+;
+;     make regen-parsers HBNF=/path/to/hbnf HBNF_TEMPLATES=/path/to/hbnf/templates
+;
+; which runs tools/regen-parsers.sh, in short:  hbnf grammars/ytran.hbnf --backend=c > ytran_conf.c
+;
+; The file is TOML 1.0, read by toml.hbnf (hbnf's own TOML grammar, included unchanged).  The C
+; below walks the tree it builds and takes from it:
+;
+;   default = STRING            before the first table: the model used when no option names one
+;   [NAME]                      a model; NAME is what --model, --pro, --sonnet and default refer to
+;     name = STRING             the model string sent to the API (default: NAME)
+;     endpoint = STRING         the API endpoint URL
+;     api_key = STRING          the key itself
+;     api_key_file = STRING     a file holding the key, relative to $HOME unless it begins with /
+;     input_price = NUMBER      $/MTok; an integer or a float, not below 0
+;     cache_write_price = NUMBER
+;     cache_read_price = NUMBER
+;     output_price = NUMBER
+;
+; Anything else TOML allows is refused, with the line and column: an unknown key, a key or a table
+; given twice, a value of another type, [[NAME]], dotted keys, arrays, inline tables, booleans,
+; dates, inf and nan.
+
+language C
+include "toml.hbnf"
+
+{
+#include <stdio.h>
+#include <math.h>
+#include "ytran_conf.h"
+
+/* the walk of one file's tree */
+struct yc_walk {
+	const char *text, *path;
+	char *err;
+	size_t errlen;
+	struct ytran_conf *conf;
+	struct model_config *cur;    /* the table being read; NULL before the first */
+	struct model_config **tail;  /* where the next table goes */
+	unsigned seen;               /* the keys of the current table given so far, a bit each */
+	int default_seen;
+};
+
+static void *yc_alloc(size_t n)
+{
+	void *p = calloc(1, n);
+	if (!p) { perror("ytran"); exit(1); }
+	return p;
+}
+
+/* say what is wrong at AT (a token of the tree, so a place in the text) and fail */
+static int yc_fail(struct yc_walk *w, hbnf_str at, const char *fmt, const char *arg)
+{
+	const char *p = hbnf_sp(at), *s;
+	size_t line = 0, col = 0;
+	char msg[256];
+	if (p >= w->text && p <= w->text + strlen(w->text)) {
+		for (line = 1, col = 1, s = w->text; s < p; s++) {
+			if (*s == '\n') { line++; col = 1; }
+			else col++;
+		}
+	}
+	snprintf(msg, sizeof msg, fmt, arg);
+	snprintf(w->err, w->errlen, "%s:%zu:%zu: %s", w->path, line, col, msg);
+	return 1;
+}
+
+static void yc_utf8(char **o, unsigned long c)
+{
+	unsigned char *u = (unsigned char *)*o;
+	if (c < 0x80) *u++ = c;
+	else if (c < 0x800) { *u++ = 0xC0 | c >> 6; *u++ = 0x80 | (c & 0x3F); }
+	else if (c < 0x10000) { *u++ = 0xE0 | c >> 12; *u++ = 0x80 | (c >> 6 & 0x3F); *u++ = 0x80 | (c & 0x3F); }
+	else { *u++ = 0xF0 | c >> 18; *u++ = 0x80 | (c >> 12 & 0x3F); *u++ = 0x80 | (c >> 6 & 0x3F); *u++ = 0x80 | (c & 0x3F); }
+	*o = (char *)u;
+}
+
+/* the value of a TOML string, as the grammar has checked it: basic ("...", """...""), with its
+   escapes, or literal ('...', '''...'''), as written; a multi-line string drops the newline that
+   follows its opening quotes, and a backslash at the end of a line drops the blanks and newlines
+   after it.  The value is never longer than the token. */
+static char *yc_string(hbnf_str v)
+{
+	const char *s = hbnf_sp(v), *p, *e;
+	size_t n = hbnf_sn(v), q;
+	int basic = s[0] == '"', multi = n >= 6 && s[1] == s[0] && s[2] == s[0];
+	char *out = yc_alloc(n + 1), *o = out;
+	q = multi ? 3 : 1;
+	p = s + q;
+	e = s + n - q;
+	if (multi && p < e && *p == '\n') p++;
+	else if (multi && p + 1 < e && p[0] == '\r' && p[1] == '\n') p += 2;
+	while (p < e) {
+		if (!basic || *p != '\\') { *o++ = *p++; continue; }
+		switch (*++p) {
+		case 'b': *o++ = '\b'; p++; break;
+		case 't': *o++ = '\t'; p++; break;
+		case 'n': *o++ = '\n'; p++; break;
+		case 'f': *o++ = '\f'; p++; break;
+		case 'r': *o++ = '\r'; p++; break;
+		case '"': *o++ = '"'; p++; break;
+		case '\\': *o++ = '\\'; p++; break;
+		case 'u': case 'U': {
+			int k = *p == 'u' ? 4 : 8, i;
+			unsigned long c = 0;
+			for (i = 1; i <= k; i++)
+				c = c * 16 + (p[i] <= '9' ? p[i] - '0' : (p[i] | 0x20) - 'a' + 10);
+			p += 1 + k;
+			yc_utf8(&o, c);
+			break;
+		}
+		default:  /* a line-ending backslash */
+			while (p < e && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+		}
+	}
+	*o = '\0';
+	return out;
+}
+
+/* a key: bare as written, or quoted, as a string */
+static char *yc_key(hbnf_str v)
+{
+	const char *s = hbnf_sp(v);
+	size_t n = hbnf_sn(v);
+	char *k;
+	if (s[0] == '"' || s[0] == '\'')
+		return yc_string(v);
+	k = yc_alloc(n + 1);
+	memcpy(k, s, n);
+	return k;
+}
+
+/* a price: an integer (decimal, 0x, 0o or 0b) or a float, without its _ separators, not below 0 */
+static int yc_number(struct yc_walk *w, const value_t *v, hbnf_str at, const char *key, double *out)
+{
+	hbnf_str t;
+	const char *s;
+	char buf[128];
+	size_t n, i, j = 0;
+	double d;
+	if (v->_alt == 5) t = v->integer;
+	else if (v->_alt == 4) t = v->real;
+	else return yc_fail(w, at, "%s must be a number", key);
+	s = hbnf_sp(t);
+	n = hbnf_sn(t);
+	for (i = 0; i < n && j < sizeof buf - 1; i++)
+		if (s[i] != '_') buf[j++] = s[i];
+	buf[j] = '\0';
+	if (v->_alt == 5 && buf[0] == '0' && (buf[1] == 'x' || buf[1] == 'o' || buf[1] == 'b'))
+		d = (double)strtoull(buf + 2, NULL, buf[1] == 'x' ? 16 : buf[1] == 'o' ? 8 : 2);
+	else
+		d = strtod(buf, NULL);
+	if (!isfinite(d) || d < 0)
+		return yc_fail(w, at, "%s must be a number not below 0", key);
+	*out = d;
+	return 0;
+}
+
+static const char *const yc_keys[] = {
+	"name", "endpoint", "api_key", "api_key_file",                              /* strings */
+	"input_price", "cache_write_price", "cache_read_price", "output_price",    /* numbers */
+};
+enum { YC_NKEYS = sizeof yc_keys / sizeof yc_keys[0], YC_NSTRINGS = 4 };
+
+static int yc_keyval(struct yc_walk *w, const keyval_t *kv)
+{
+	hbnf_str at = kv->key.simple;
+	struct model_config *m = w->cur;
+	char *k;
+	size_t i;
+	int r = 0;
+	if (kv->key.key_1.head)
+		return yc_fail(w, at, "%s", "dotted keys are not used in ytran.toml");
+	k = yc_key(at);
+	if (!m) {
+		if (strcmp(k, "default") != 0)
+			r = yc_fail(w, at, "unknown key %s (before the first table only default is known)", k);
+		else if (w->default_seen++)
+			r = yc_fail(w, at, "%s is given twice", k);
+		else if (kv->value._alt != 1)
+			r = yc_fail(w, at, "%s must be a string", k);
+		else
+			w->conf->default_model = yc_string(kv->value.string);
+		free(k);
+		return r;
+	}
+	for (i = 0; i < YC_NKEYS && strcmp(k, yc_keys[i]) != 0; i++)
+		;
+	if (i == YC_NKEYS)
+		r = yc_fail(w, at, "unknown key %s", k);
+	else if (w->seen & 1u << i)
+		r = yc_fail(w, at, "%s is given twice", k);
+	else if (i < YC_NSTRINGS) {
+		char **field[YC_NSTRINGS] = { &m->name, &m->endpoint, &m->api_key, &m->api_key_file };
+		if (kv->value._alt != 1)
+			r = yc_fail(w, at, "%s must be a string", k);
+		else
+			*field[i] = yc_string(kv->value.string);
+	} else {
+		double *field[YC_NKEYS - YC_NSTRINGS] = { &m->pi, &m->pcw, &m->pcr, &m->po };
+		r = yc_number(w, &kv->value, at, k, field[i - YC_NSTRINGS]);
+	}
+	w->seen |= 1u << i;
+	free(k);
+	return r;
+}
+
+static int yc_table(struct yc_walk *w, const table_t *t)
+{
+	hbnf_str at = t->key.simple;
+	struct model_config *m;
+	char *k;
+	if (t->kind == TABLE_OP1)
+		return yc_fail(w, at, "%s", "[[...]], an array of tables, is not used in ytran.toml");
+	if (t->key.key_1.head)
+		return yc_fail(w, at, "%s", "a dotted table name is not used in ytran.toml");
+	k = yc_key(at);
+	for (m = w->conf->models; m; m = m->next)
+		if (strcmp(m->section, k) == 0) {
+			int r = yc_fail(w, at, "table [%s] is given twice", k);
+			free(k);
+			return r;
+		}
+	m = yc_alloc(sizeof *m);
+	m->section = k;
+	*w->tail = m;
+	w->tail = &m->next;
+	w->cur = m;
+	w->seen = 0;
+	return 0;
+}
+
+static int yc_expr(struct yc_walk *w, const expr_t *e)
+{
+	return e->_alt == 1 ? yc_keyval(w, &e->keyval) : yc_table(w, &e->table);
+}
+
+int ytran_conf_read(const char *path, struct ytran_conf *conf, char *err, size_t errlen)
+{
+	FILE *f;
+	char *text = NULL, perr[1024];
+	size_t len = 0, cap = 0, n, line = 0, col = 0;
+	toml_t tree;
+	struct yc_walk w;
+	int r = 0;
+	const struct toml_1_s *a;
+	const struct toml_2_s *b;
+	const struct toml_2_1_s *c;
+
+	memset(conf, 0, sizeof *conf);
+	if (!(f = fopen(path, "rb")))
+		return -1;
+	do {
+		if (cap - len < 4096) {
+			cap = cap ? cap * 2 : 8192;
+			if (!(text = realloc(text, cap))) { perror("ytran"); exit(1); }
+		}
+		n = fread(text + len, 1, cap - len - 1, f);
+		len += n;
+	} while (n > 0);
+	text[len] = '\0';
+	if (ferror(f)) {
+		snprintf(err, errlen, "%s: cannot be read", path);
+		fclose(f);
+		free(text);
+		return 1;
+	}
+	fclose(f);
+	if (memchr(text, '\0', len)) {
+		snprintf(err, errlen, "%s: holds a NUL byte", path);
+		free(text);
+		return 1;
+	}
+	if (!parse_text(text, &tree, perr, sizeof perr, &line, &col)) {
+		/* parse_text's message begins with its own LINE:COL:...: place; ours replaces it */
+		const char *msg = perr;
+		while (*msg >= '0' && *msg <= '9') {
+			while (*msg >= '0' && *msg <= '9') msg++;
+			if (*msg == ':') msg++;
+		}
+		if (msg != perr && *msg == ' ') msg++;
+		snprintf(err, errlen, "%s:%zu:%zu: %s", path, line, col, msg);
+		free_arena();
+		free(text);
+		return 1;
+	}
+	w = (struct yc_walk){ text, path, err, errlen, conf, NULL, &conf->models, 0, 0 };
+	for (a = tree.toml_1.head; a && !r; a = a->_link)
+		r = yc_expr(&w, &a->expr);
+	for (b = tree.toml_2.head; b && !r; b = b->_link)
+		for (c = b->toml_2_1.head; c && !r; c = c->_link)
+			r = yc_expr(&w, &c->expr);
+	free_toml(&tree);
+	free(text);
+	if (r)
+		ytran_conf_free(conf);
+	return r;
+}
+
+void ytran_conf_free(struct ytran_conf *conf)
+{
+	struct model_config *m, *next;
+	for (m = conf->models; m; m = next) {
+		next = m->next;
+		free(m->section); free(m->name); free(m->endpoint); free(m->api_key); free(m->api_key_file);
+		free(m);
+	}
+	free(conf->default_model);
+	memset(conf, 0, sizeof *conf);
+}
+}

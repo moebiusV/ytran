@@ -1,0 +1,1 @@
+tests/conf/bad-dotted-key.toml:2:1: dotted keys are not used in ytran.toml

@@ -1,0 +1,1 @@
+tests/conf/bad-array.toml:2:1: name must be a string

@@ -1,0 +1,7 @@
+default sonnet
+[pro] name=deepseek-v4-pro endpoint=https://api.deepseek.com/anthropic/v1/messages api_key=- api_key_file=.deepseek_api_key prices=0.55 0.55 0.14 2.19
+[flash] name=deepseek-v4-flash endpoint=https://api.deepseek.com/anthropic/v1/messages api_key=- api_key_file=.deepseek_api_key prices=0.27 0 0 1.1
+[fable] name=claude-fable-5 endpoint=- api_key=- api_key_file=.anthropic_api_key prices=3 0 0 15
+[sonnet] name=claude-sonnet-4-6 endpoint=- api_key=- api_key_file=.anthropic_api_key prices=3 0 0 15
+[haiku] name=claude-haiku-4-5 endpoint=- api_key=- api_key_file=.anthropic_api_key prices=1 0 0 5
+[opus] name=claude-opus-4-8 endpoint=- api_key=- api_key_file=.anthropic_api_key prices=5 0 0 25

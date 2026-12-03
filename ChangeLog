@@ -1,3 +1,17 @@
+2026-12-02  David Walther
+
+	* grammars/ytran.hbnf: new, the format of ytran.toml and the walk of its tree; toml.hbnf,
+	toml-tokens.hbnf, common.hbnf, ascii.hbnf: from hbnf, included by it.
+	* src/ytran_conf.c: new, generated from it by tools/regen-parsers.sh (make regen-parsers).
+	* src/ytran_conf.h: new; struct model_config moved here.
+	* src/ytran.c: load_models_file reads ytran.toml with ytran_conf_read; the INI parser, trim_line
+	and the read of the default file are gone; a bad file stops ytran; a relative XDG_CONFIG_HOME or
+	XDG_DATA_HOME is ignored; version 1.2.
+	* examples/ytran.toml: replaces examples/models and examples/default.
+	* tests/conf.sh, tests/conf_test.c, tests/conf/: new, run by make check.
+	* ytran.toml.5: new.  ytran.1, README.md, INSTALL: point to it; INSTALL lists the real prerequisites.
+	* Makefile.in: ytran_conf.o, the man5 page, the example, regen-parsers, check, dist of 1.2.
+
 2026-03-08  David Walther  <david@clearbrookdistillery.com>
 
 	* Initial release as a packaged project.

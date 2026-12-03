@@ -1,0 +1,81 @@
+; From hbnf (https://github.com/moebiusV/hbnf), grammars/ascii.hbnf at revision ee297c4, unchanged.
+; ISC licence, Copyright (c) 2026 David Walther.  ytran.hbnf includes it.
+; ascii.hbnf — the named ASCII characters.
+;
+; The C0 control characters (NUL .. US), DEL, the blanks SP and HT/HTAB, and
+; the printable punctuation a grammar names rather than writes as a literal
+; (DQUOTE, LPAREN, COMMA, PERIOD, ...).  The character classes live in
+; common.hbnf, which includes this file.
+
+; --- C0 control characters (0x00 .. 0x1F) ---
+NUL = 0x00
+SOH = 0x01
+STX = 0x02
+ETX = 0x03
+EOT = 0x04
+ENQ = 0x05
+ACK = 0x06
+BEL = 0x07
+BS  = 0x08
+HT  = 0x09
+LF  = 0x0A
+VT  = 0x0B
+FF  = 0x0C
+CR  = 0x0D
+SO  = 0x0E
+SI  = 0x0F
+DLE = 0x10
+DC1 = 0x11
+DC2 = 0x12
+DC3 = 0x13
+DC4 = 0x14
+NAK = 0x15
+SYN = 0x16
+ETB = 0x17
+CAN = 0x18
+EM  = 0x19
+SUB = 0x1A
+ESC = 0x1B
+FS  = 0x1C
+GS  = 0x1D
+RS  = 0x1E
+US  = 0x1F
+
+; --- blanks and DEL ---
+SP   = 0x20
+HTAB = 0x09
+DEL  = 0x7F
+
+; --- printable punctuation (non-alphanumeric, 0x21 .. 0x7E) ---
+EXCLAIM    = 0x21   ; !
+DQUOTE     = 0x22   ; "
+HASH       = 0x23   ; #
+DOLLAR     = 0x24   ; $
+PERCENT    = 0x25   ; %
+AMP        = 0x26   ; &
+SQUOTE     = 0x27   ; '
+LPAREN     = 0x28   ; (
+RPAREN     = 0x29   ; )
+STAR       = 0x2A   ; *
+PLUS       = 0x2B   ; +
+COMMA      = 0x2C   ; ,
+MINUS      = 0x2D   ; -
+PERIOD     = 0x2E   ; .
+SLASH      = 0x2F   ; /
+COLON      = 0x3A   ; :
+SEMI       = 0x3B   ; ;
+LANGLE     = 0x3C   ; <
+EQUALS     = 0x3D   ; =
+RANGLE     = 0x3E   ; >
+QUESTION   = 0x3F   ; ?
+AT         = 0x40   ; @
+LBRACKET   = 0x5B   ; [
+BACKSLASH  = 0x5C   ; backslash
+RBRACKET   = 0x5D   ; ]
+CARET      = 0x5E   ; ^
+UNDERSCORE = 0x5F   ; _
+BACKTICK   = 0x60   ; `
+LBRACE     = 0x7B   ; {
+PIPE       = 0x7C   ; |
+RBRACE     = 0x7D   ; }
+TILDE      = 0x7E   ; ~
