@@ -69,6 +69,8 @@ ytran                          # Browse the transcript database (default)
 ytran <url-or-id> [...]        # Fetch and summarize one or more videos
 ytran --browse [url ...]       # Browse the transcript database
 ytran -n/--no-summary <url>    # Fetch metadata and transcript only (no LLM)
+ytran -q <url>                 # Hide printed short summary (keep progress/cost)
+ytran -qq <url>                # Hide short summary and progress/status lines
 ytran --fix                    # Fill in missing fields in existing entries
 ytran --full                   # Like --fix, but also promotes raw-only entries
 ytran --skip ID1,ID2 --fix     # Skip specific video IDs during --fix

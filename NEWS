@@ -14,6 +14,12 @@ ytran NEWS
   * A relative XDG_CONFIG_HOME or XDG_DATA_HOME is ignored, as XDG says.
   * make check reads 22 good and bad files; make dist ships what make
     install needs.
+  * When a short summary is generated, it is now printed to stdout below the
+    progress/cost line by default; -q/--quiet suppresses the summary, -qq
+    also suppresses progress/status lines, and -qqq suppresses non-fatal
+    batch notices.
+  * expand_channel() runs yt-dlp via fork/execvp instead of popen(), and
+    --fix/--full URL filters use bound SQL parameters.
 
 2026-04-14  Version 1.1
 

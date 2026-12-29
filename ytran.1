@@ -97,7 +97,7 @@ Shorthand for
 .BR "\-\-model claude-haiku-4-5" .
 .TP
 .B \-\-sonnet
-Use claude-sonnet-4-6 for formatting and summarization.
+Use claude-sonnet-4-6 for formatting and summarization (default).
 Shorthand for
 .BR "\-\-model claude-sonnet-4-6" .
 .TP
@@ -107,13 +107,13 @@ Shorthand for
 .BR "\-\-model deepseek-v4-flash" .
 .TP
 .B \-\-pro
-Use deepseek-v4-pro for formatting and summarization (default).
+Use deepseek-v4-pro for formatting and summarization.
 Shorthand for
 .BR "\-\-model deepseek-v4-pro" .
 .TP
 .BI \-\-model " MODEL"
 Model to use for formatting and summarization.
-Default: deepseek-v4-pro.
+Default: claude-sonnet-4-6.
 .TP
 .BI \-\-api-key " FILE"
 Override the API key file (default is auto-detected from model:
@@ -129,6 +129,21 @@ The entry is flagged as raw\-only so that future
 .B \-\-fix
 runs leave it alone.
 Does not require an LLM API key.
+.TP
+.BR \-q ", " \-\-quiet
+By default, once a video's short summary is generated it is printed to
+stdout below the progress/cost line.
+Pass
+.B \-q
+(or
+.BR \-\-quiet )
+to suppress printing the short summary while keeping the progress/cost line.
+Pass
+.B \-qq
+to also suppress progress and status lines, and
+.B \-qqq
+to suppress non-fatal batch notices (credit exhaustion, give-up, and
+interrupt messages).
 .TP
 .BI \-\-skip " ID1,ID2,..."
 Comma-separated list of video IDs to skip during batch operations

@@ -1,3 +1,16 @@
+2026-12-29  David Walther
+
+	* src/ytran.c: print newly generated short summary to stdout below the
+	progress/cost line by default; add -q/--quiet (-qq silences progress
+	and status lines, -qqq silences non-fatal batch notices); replace
+	popen() in expand_channel() with fork/execvp; parameterize --fix/--full
+	filter SQL queries.
+	* ytran.1: fix default-model drift (claude-sonnet-4-6) and document
+	short-summary output and -q/-qq/-qqq.
+	* README.md, NEWS, .gitignore, Makefile.in, tests/cli.sh: document
+	quiet flags, ignore tmp/, stop tracking generated Makefile, and add
+	CLI tests to make check.
+
 2026-12-02  David Walther
 
 	* The configuration file is ytran.conf, not ytran.toml (it is still TOML): ytran.conf.5,

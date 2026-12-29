@@ -10,3 +10,4 @@ src/ytran
 *.tar.gz
 src/ytran_conf.o
 tests/conf_test
+tmp/

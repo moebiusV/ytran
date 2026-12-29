@@ -69,6 +69,7 @@ check: src/ytran tests/conf_test
 	@src/ytran --version
 	@src/ytran --help >/dev/null
 	@sh tests/conf.sh
+	@sh tests/cli.sh
 	@echo "All checks passed."
 
 dist:
@@ -80,7 +81,7 @@ dist:
 	cp src/deps/cjson/cJSON.c src/deps/cjson/cJSON.h ytran-1.2/src/deps/cjson/
 	cp grammars/*.hbnf ytran-1.2/grammars/
 	cp tools/regen-parsers.sh ytran-1.2/tools/
-	cp tests/conf_test.c tests/conf.sh ytran-1.2/tests/
+	cp tests/conf_test.c tests/conf.sh tests/cli.sh ytran-1.2/tests/
 	cp tests/conf/* ytran-1.2/tests/conf/
 	cp examples/ytran.conf ytran-1.2/examples/
 	tar czf ytran-1.2.tar.gz ytran-1.2

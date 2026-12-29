@@ -11,7 +11,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <signal.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <curl/curl.h>
 #include <sqlite3.h>
 #include <cjson/cJSON.h>
@@ -73,6 +75,7 @@ static char *deepseek_api_key;
 static const char *api_key_file = NULL;     /* --api-key CLI flag */
 static bool model_from_cli = false;
 static bool api_key_from_cli = false;
+static int quiet = 0;
 static const char *model = "claude-sonnet-4-6";
 
 /* ── Buffer ── */
@@ -495,6 +498,13 @@ static int backoff_jittered_delay(Backoff *b)
 
 static void wait_with_countdown(int seconds)
 {
+	if (quiet >= 2) {
+		while (seconds > 0 && !g_interrupted) {
+			sleep(1);
+			seconds--;
+		}
+		return;
+	}
 	if (isatty(STDOUT_FILENO)) {
 		for (int left = seconds; left > 0 && !g_interrupted; left--) {
 			printf("\r    waiting %ds ", left);
@@ -522,17 +532,45 @@ static VideoQueue expand_channel(const char *channel_url)
 {
 	VideoQueue q;
 	queue_init(&q);
-	char cmd[1024];
-	snprintf(cmd, sizeof(cmd),
-		"yt-dlp --flat-playlist --print id '%s' 2>/dev/null", channel_url);
-	FILE *fp = popen(cmd, "r");
-	if (!fp) return q;
-	char line[64];
-	while (fgets(line, sizeof(line), fp)) {
-		line[strcspn(line, "\r\n")] = '\0';
-		if (line[0]) queue_push(&q, line);
+	int pfd[2];
+	if (pipe(pfd) < 0) return q;
+	pid_t pid = fork();
+	if (pid < 0) {
+		close(pfd[0]);
+		close(pfd[1]);
+		return q;
 	}
-	pclose(fp);
+	if (pid == 0) {
+		int devnull = open("/dev/null", O_WRONLY);
+		if (devnull >= 0) {
+			dup2(devnull, STDERR_FILENO);
+			close(devnull);
+		}
+		dup2(pfd[1], STDOUT_FILENO);
+		close(pfd[0]);
+		close(pfd[1]);
+		char *argv[] = {
+			"yt-dlp", "--flat-playlist", "--print", "id",
+			"--", (char *)channel_url, NULL
+		};
+		execvp("yt-dlp", argv);
+		_exit(127);
+	}
+	close(pfd[1]);
+	FILE *fp = fdopen(pfd[0], "r");
+	if (fp) {
+		char line[64];
+		while (fgets(line, sizeof(line), fp)) {
+			line[strcspn(line, "\r\n")] = '\0';
+			if (line[0]) queue_push(&q, line);
+		}
+		fclose(fp);
+	} else {
+		close(pfd[0]);
+	}
+	int status;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+		;
 	return q;
 }
 
@@ -596,7 +634,7 @@ static void filter_already_downloaded(VideoQueue *q, sqlite3 *db,
 	}
 	int skipped = q->count - kept;
 	q->count = kept;
-	if (skipped > 0)
+	if (skipped > 0 && quiet < 2)
 		printf("Skipped %d already-downloaded videos\n", skipped);
 
 	for (int i = 0; i < ndone; i++) free(done[i]);
@@ -1431,10 +1469,12 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 	 *
 	 * When the title was learned this run we omit the "metadata" label
 	 * since printing the title already implies the fetch happened. */
-	printf("%s", video_id);
 	bool had_title = !EMPTY(title);
-	if (had_title) printf(" %s", title);
-	fflush(stdout);
+	if (quiet < 2) {
+		printf("%s", video_id);
+		if (had_title) printf(" %s", title);
+		fflush(stdout);
+	}
 
 	/* Fix metadata if missing */
 	bool desc_truncated = description && strlen(description) <= 200;
@@ -1442,14 +1482,16 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 	    EMPTY(description) || EMPTY(channel_id) || desc_truncated) {
 		g_last_http_error[0] = '\0';
 		Metadata m = fetch_youtube_metadata(video_id);
-		if (g_last_http_error[0]) {
-			printf(" metadata:%s", g_last_http_error);
-		} else if (!had_title && !EMPTY(m.title)) {
-			printf(" %s", m.title);
-		} else {
-			printf(" metadata");
+		if (quiet < 2) {
+			if (g_last_http_error[0]) {
+				printf(" metadata:%s", g_last_http_error);
+			} else if (!had_title && !EMPTY(m.title)) {
+				printf(" %s", m.title);
+			} else {
+				printf(" metadata");
+			}
+			fflush(stdout);
 		}
-		fflush(stdout);
 		fill(&title, m.title, &changed); m.title = NULL;
 		fill(&upload_date, m.upload_date, &changed); m.upload_date = NULL;
 		fill(&duration, m.duration, &changed); m.duration = NULL;
@@ -1481,7 +1523,7 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 			if (!found) {
 				g_last_http_error[0] = '\0';
 				Metadata m = fetch_youtube_metadata(video_id);
-				if (g_last_http_error[0]) {
+				if (g_last_http_error[0] && quiet < 2) {
 					printf(" channel:%s", g_last_http_error);
 					fflush(stdout);
 				}
@@ -1543,11 +1585,13 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 		g_last_http_error[0] = '\0';
 		char *lang = NULL;
 		char *rt = fetch_raw_transcript(video_id, &lang);
-		if (g_last_http_error[0])
-			printf(" transcript:%s", g_last_http_error);
-		else
-			printf(" transcript");
-		fflush(stdout);
+		if (quiet < 2) {
+			if (g_last_http_error[0])
+				printf(" transcript:%s", g_last_http_error);
+			else
+				printf(" transcript");
+			fflush(stdout);
+		}
 		if (rt) { free(raw_transcript); raw_transcript = rt; changed = true; }
 		if (lang) { free(language); language = lang; changed = true; }
 	}
@@ -1577,8 +1621,10 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 
 	/* Generate formatted transcript */
 	if (needs_format) {
-		printf(" formatting");
-		fflush(stdout);
+		if (quiet < 2) {
+			printf(" formatting");
+			fflush(stdout);
+		}
 		g_last_http_error[0] = '\0';
 		g_last_cost = 0;
 		char *raw = generate_with_claude(
@@ -1590,12 +1636,12 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 			"remove fillers where they disrupt flow. Keep content faithful.",
 			cached_prefix, model, 16000);
 		if (g_last_http_error[0]) {
-			printf(":%s", g_last_http_error);
+			if (quiet < 2) printf(":%s", g_last_http_error);
 		} else {
-			printf(" $%.4f", g_last_cost);
+			if (quiet < 2) printf(" $%.4f", g_last_cost);
 			video_cost += g_last_cost;
 		}
-		fflush(stdout);
+		if (quiet < 2) fflush(stdout);
 		free(transcript_formatted);
 		transcript_formatted = wordwrap(raw);
 		free(raw);
@@ -1604,8 +1650,10 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 
 	/* Generate full summary */
 	if (needs_full) {
-		printf(" full summary");
-		fflush(stdout);
+		if (quiet < 2) {
+			printf(" full summary");
+			fflush(stdout);
+		}
 		g_last_http_error[0] = '\0';
 		g_last_cost = 0;
 		char *raw = generate_with_claude(
@@ -1615,12 +1663,12 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 			"where appropriate.",
 			cached_prefix, model, 16000);
 		if (g_last_http_error[0]) {
-			printf(":%s", g_last_http_error);
+			if (quiet < 2) printf(":%s", g_last_http_error);
 		} else {
-			printf(" $%.4f", g_last_cost);
+			if (quiet < 2) printf(" $%.4f", g_last_cost);
 			video_cost += g_last_cost;
 		}
-		fflush(stdout);
+		if (quiet < 2) fflush(stdout);
 		free(summary_full);
 		summary_full = wordwrap(raw);
 		free(raw);
@@ -1629,8 +1677,10 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 
 	/* Generate short summary */
 	if (needs_short) {
-		printf(" short summary");
-		fflush(stdout);
+		if (quiet < 2) {
+			printf(" short summary");
+			fflush(stdout);
+		}
 		g_last_http_error[0] = '\0';
 		g_last_cost = 0;
 		char *raw = generate_with_claude(
@@ -1638,12 +1688,12 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 			"Capture key points, main ideas, and conclusions.",
 			cached_prefix, model, 500);
 		if (g_last_http_error[0]) {
-			printf(":%s", g_last_http_error);
+			if (quiet < 2) printf(":%s", g_last_http_error);
 		} else {
-			printf(" $%.4f", g_last_cost);
+			if (quiet < 2) printf(" $%.4f", g_last_cost);
 			video_cost += g_last_cost;
 		}
-		fflush(stdout);
+		if (quiet < 2) fflush(stdout);
 		free(summary_short);
 		summary_short = wordwrap(raw);
 		free(raw);
@@ -1651,9 +1701,17 @@ static int process_video(const char *video_id, sqlite3 *db, bool no_summary)
 	}
 
 	free(cached_prefix);
-	if (video_cost > 0)
-		printf(" total $%.4f", video_cost);
-	printf("\n");
+	if (quiet < 2) {
+		if (video_cost > 0)
+			printf(" total $%.4f", video_cost);
+		printf("\n");
+		fflush(stdout);
+	}
+	if (needs_short && !EMPTY(summary_short) && quiet == 0) {
+		size_t slen = strlen(summary_short);
+		printf("%s%s", summary_short, summary_short[slen - 1] == '\n' ? "" : "\n");
+		fflush(stdout);
+	}
 
 	/* Set updated_at only if data changed */
 	if (changed) {
@@ -1722,7 +1780,7 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 		char *cursor = queue_state_load(db, queue_name);
 		if (cursor) {
 			queue_rotate_to(queue, cursor);
-			printf("Resuming after %s\n", cursor);
+			if (quiet < 2) printf("Resuming after %s\n", cursor);
 			free(cursor);
 		}
 	}
@@ -1734,7 +1792,7 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 	while (queue->count > 0 && !g_interrupted) {
 		int prev_timeouts = 0;
 		char *vid = queue_pop(queue, &prev_timeouts);
-		if (track) {
+		if (track && quiet < 2) {
 			printf("[%d done, %d remaining of %d] ",
 				done, queue->count + 1, total);
 			fflush(stdout);
@@ -1757,8 +1815,9 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 			if (tmo_delay < bo->min_delay) tmo_delay = bo->min_delay;
 			break;
 		case RESULT_CREDITS:
-			printf("Out of transcriptapi.com credits. "
-				"Top up at https://transcriptapi.com to continue.\n");
+			if (quiet < 3)
+				printf("Out of transcriptapi.com credits. "
+					"Top up at https://transcriptapi.com to continue.\n");
 			/* Don't mark remaining as failed — leave for retry after top-up */
 			free(vid);
 			goto batch_done;
@@ -1766,8 +1825,9 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 			int new_timeouts = prev_timeouts + 1;
 			if (new_timeouts >= TIMEOUT_GIVE_UP_AFTER) {
 				timed_out_skipped++;
-				printf("  timed out %d times — giving up on this video\n",
-					new_timeouts);
+				if (quiet < 2)
+					printf("  timed out %d times — giving up on this video\n",
+						new_timeouts);
 				sqlite3_stmt *st;
 				sqlite3_prepare_v2(db,
 					"UPDATE videos SET raw_transcript = ? "
@@ -1779,8 +1839,9 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 				/* tmo_delay still bumps so we don't hammer the API */
 			} else {
 				queue_push_n(queue, vid, new_timeouts);
-				printf("  timed out (%d/%d) — re-queued (%d remaining)\n",
-					new_timeouts, TIMEOUT_GIVE_UP_AFTER, queue->count);
+				if (quiet < 2)
+					printf("  timed out (%d/%d) — re-queued (%d remaining)\n",
+						new_timeouts, TIMEOUT_GIVE_UP_AFTER, queue->count);
 			}
 			tmo_delay *= 1.5;
 			if (tmo_delay > TIMEOUT_BACKOFF_CAP)
@@ -1789,10 +1850,12 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 		}
 		case RESULT_TRANSIENT:
 			queue_push(queue, vid);
-			printf("  failed — re-queued (%d remaining)\n", queue->count);
+			if (quiet < 2)
+				printf("  failed — re-queued (%d remaining)\n", queue->count);
 			backoff_failure(bo);
 			if (backoff_should_give_up(bo)) {
-				printf("Giving up: 4 failures at max backoff\n");
+				if (quiet < 3)
+					printf("Giving up: 4 failures at max backoff\n");
 				/* Mark remaining with error detail */
 				for (int i = 0; i < queue->count; i++) {
 					char marker[100];
@@ -1830,17 +1893,20 @@ static void run_batch(VideoQueue *queue, sqlite3 *db, Backoff *bo,
 	}
 
 batch_done:
-	if (g_interrupted)
-		printf("\nInterrupted — will resume from saved position\n");
-	else
+	if (g_interrupted) {
+		if (quiet < 3) printf("\nInterrupted — will resume from saved position\n");
+	} else {
 		queue_state_clear(db, queue_name);
+	}
 
 	int gave_up = queue->count;
-	if (timed_out_skipped > 0)
-		printf("Done: %d processed, %d timed out (skipped), %d gave up\n",
-			done, timed_out_skipped, gave_up);
-	else
-		printf("Done: %d processed, %d gave up\n", done, gave_up);
+	if (quiet < 2) {
+		if (timed_out_skipped > 0)
+			printf("Done: %d processed, %d timed out (skipped), %d gave up\n",
+				done, timed_out_skipped, gave_up);
+		else
+			printf("Done: %d processed, %d gave up\n", done, gave_up);
+	}
 }
 
 /* ── main ── */
@@ -1857,6 +1923,16 @@ static const char *is_arg_val(const char *a, const char *opt)
 	if (strncmp(a, opt, n) == 0 && a[n] == '=')
 		return a + n + 1;
 	return NULL;
+}
+
+static void bind_filter_params(sqlite3_stmt *st, int start_idx,
+                               char **fv, int nfv, char **fc, int nfc)
+{
+	int idx = start_idx;
+	for (int i = 0; i < nfv; i++)
+		sqlite3_bind_text(st, idx++, fv[i], -1, SQLITE_STATIC);
+	for (int i = 0; i < nfc; i++)
+		sqlite3_bind_text(st, idx++, fc[i], -1, SQLITE_STATIC);
 }
 
 int main(int argc, char **argv)
@@ -1919,6 +1995,10 @@ int main(int argc, char **argv)
 			skip_str = v;
 		} else if (is_arg(a, "--no-summary") || is_arg(a, "-n")) {
 			no_summary = true;
+		} else if (is_arg(a, "--quiet")) {
+			quiet++;
+		} else if (a[0] == '-' && a[1] == 'q' && strspn(a + 1, "q") == strlen(a + 1)) {
+			quiet += (int)strlen(a + 1);
 		} else if (is_arg(a, "--max-backoff")) {
 			if (++i < argc) opt_max_backoff = atoi(argv[i]);
 		} else if ((v = is_arg_val(a, "--max-backoff"))) {
@@ -1950,6 +2030,9 @@ int main(int argc, char **argv)
 			       "  --model MODEL       Model name [%s]\n"
 			       "  --api-key FILE      Override API key file (auto: model prefix)\n"
 			       "  --no-summary        Fetch metadata and transcript only\n"
+			       "  -q, --quiet         Suppress printing short summary (-qq: also\n"
+			       "                      suppress progress/status lines; -qqq: also\n"
+			       "                      suppress non-fatal batch notices)\n"
 			       "  --skip IDs          Comma-separated video IDs to skip\n"
 			       "  --max-backoff SECS  Backoff ceiling for batch modes [1800]\n"
 			       "  --min-delay SECS    Minimum inter-request delay [5]\n"
@@ -2117,29 +2200,31 @@ int main(int argc, char **argv)
 			}
 		}
 		bool has_filter = (nfv + nfc) > 0;
-		/* Build " AND (video_id IN (...) OR channel_id IN (...))" or "". */
+		/* Build " AND (video_id IN (?,?,...) OR channel_id IN (?,?,...))" or "". */
 		char *filter = NULL;
 		if (has_filter) {
-			size_t sz = 64;
-			for (int i = 0; i < nfv; i++) sz += strlen(fv[i]) + 4;
-			for (int i = 0; i < nfc; i++) sz += strlen(fc[i]) + 4;
-			filter = malloc(sz);
-			char *p = filter;
-			p += sprintf(p, " AND (");
+			Buf fb;
+			buf_init(&fb);
+			buf_append(&fb, " AND (", 6);
 			if (nfv > 0) {
-				p += sprintf(p, "video_id IN (");
-				for (int i = 0; i < nfv; i++)
-					p += sprintf(p, "%s'%s'", i ? "," : "", fv[i]);
-				p += sprintf(p, ")");
+				buf_append(&fb, "video_id IN (", 13);
+				for (int i = 0; i < nfv; i++) {
+					if (i) buf_append(&fb, ",", 1);
+					buf_append(&fb, "?", 1);
+				}
+				buf_append(&fb, ")", 1);
 			}
 			if (nfc > 0) {
-				if (nfv > 0) p += sprintf(p, " OR ");
-				p += sprintf(p, "channel_id IN (");
-				for (int i = 0; i < nfc; i++)
-					p += sprintf(p, "%s'%s'", i ? "," : "", fc[i]);
-				p += sprintf(p, ")");
+				if (nfv > 0) buf_append(&fb, " OR ", 4);
+				buf_append(&fb, "channel_id IN (", 15);
+				for (int i = 0; i < nfc; i++) {
+					if (i) buf_append(&fb, ",", 1);
+					buf_append(&fb, "?", 1);
+				}
+				buf_append(&fb, ")", 1);
 			}
-			sprintf(p, ")");
+			buf_append(&fb, ")", 2); /* includes NUL */
+			filter = fb.data;
 		} else {
 			filter = strdup("");
 		}
@@ -2165,16 +2250,18 @@ int main(int argc, char **argv)
 			"summary_short IS NULL OR summary_full IS NULL OR length(description) <= 200)"
 			"%s",
 			full_pred, filter) < 0) full_sql = NULL;
-		sqlite3_prepare_v2(db, full_sql, -1, &st, NULL);
-		while (sqlite3_step(st) == SQLITE_ROW) {
-			const char *vid = (const char *)sqlite3_column_text(st, 0);
-			bool skip = false;
-			for (int i = 0; i < nskip; i++)
-				if (strcmp(vid, skip_ids[i]) == 0) { skip = true; break; }
-			if (!skip)
-				queue_push(&fullq, vid);
+		if (full_sql && sqlite3_prepare_v2(db, full_sql, -1, &st, NULL) == SQLITE_OK) {
+			bind_filter_params(st, 1, fv, nfv, fc, nfc);
+			while (sqlite3_step(st) == SQLITE_ROW) {
+				const char *vid = (const char *)sqlite3_column_text(st, 0);
+				bool skip = false;
+				for (int i = 0; i < nskip; i++)
+					if (strcmp(vid, skip_ids[i]) == 0) { skip = true; break; }
+				if (!skip)
+					queue_push(&fullq, vid);
+			}
+			sqlite3_finalize(st);
 		}
-		sqlite3_finalize(st);
 		free(full_sql);
 
 		/* Raw-only queue: only populated for plain --fix (not --full). */
@@ -2190,28 +2277,30 @@ int main(int argc, char **argv)
 				"raw_transcript IS NULL OR length(description) <= 200)"
 				"%s",
 				filter) < 0) raw_sql = NULL;
-			sqlite3_prepare_v2(db, raw_sql, -1, &st, NULL);
-			while (sqlite3_step(st) == SQLITE_ROW) {
-				const char *vid = (const char *)sqlite3_column_text(st, 0);
-				bool skip = false;
-				for (int i = 0; i < nskip; i++)
-					if (strcmp(vid, skip_ids[i]) == 0) { skip = true; break; }
-				if (!skip)
-					queue_push(&rawq, vid);
+			if (raw_sql && sqlite3_prepare_v2(db, raw_sql, -1, &st, NULL) == SQLITE_OK) {
+				bind_filter_params(st, 1, fv, nfv, fc, nfc);
+				while (sqlite3_step(st) == SQLITE_ROW) {
+					const char *vid = (const char *)sqlite3_column_text(st, 0);
+					bool skip = false;
+					for (int i = 0; i < nskip; i++)
+						if (strcmp(vid, skip_ids[i]) == 0) { skip = true; break; }
+					if (!skip)
+						queue_push(&rawq, vid);
+				}
+				sqlite3_finalize(st);
 			}
-			sqlite3_finalize(st);
 			free(raw_sql);
 		}
 
 		if (fullq.count == 0 && rawq.count == 0) {
-			printf("Nothing to fix\n");
+			if (quiet < 2) printf("Nothing to fix\n");
 		}
 		if (fullq.count > 0) {
-			printf("Found %d videos to fix\n", fullq.count);
+			if (quiet < 2) printf("Found %d videos to fix\n", fullq.count);
 			run_batch(&fullq, db, &bo, no_summary, "fix");
 		}
 		if (rawq.count > 0) {
-			printf("Found %d raw-only videos to fix\n", rawq.count);
+			if (quiet < 2) printf("Found %d raw-only videos to fix\n", rawq.count);
 			run_batch(&rawq, db, &bo, true, "fix-raw");
 		}
 		queue_free(&fullq);
@@ -2245,22 +2334,26 @@ int main(int argc, char **argv)
 				"WHERE v.channel_id IS NOT NULL AND v.channel_id <> '' "
 				"AND cn.channel_id IS NULL GROUP BY v.channel_id");
 		}
-		sqlite3_prepare_v2(db, ch_sql, -1, &st, NULL);
-		while (sqlite3_step(st) == SQLITE_ROW) {
-			ch_fixes = realloc(ch_fixes, (nch + 1) * sizeof(ChFix));
-			ch_fixes[nch].ch_id = strdup((const char *)sqlite3_column_text(st, 0));
-			ch_fixes[nch].vid = strdup((const char *)sqlite3_column_text(st, 1));
-			nch++;
+		if (ch_sql && sqlite3_prepare_v2(db, ch_sql, -1, &st, NULL) == SQLITE_OK) {
+			bind_filter_params(st, 1, fv, nfv, fc, nfc);
+			while (sqlite3_step(st) == SQLITE_ROW) {
+				ch_fixes = realloc(ch_fixes, (nch + 1) * sizeof(ChFix));
+				ch_fixes[nch].ch_id = strdup((const char *)sqlite3_column_text(st, 0));
+				ch_fixes[nch].vid = strdup((const char *)sqlite3_column_text(st, 1));
+				nch++;
+			}
+			sqlite3_finalize(st);
 		}
-		sqlite3_finalize(st);
 		free(ch_sql);
 		for (int i = 0; i < nch; i++) {
 			g_last_http_error[0] = '\0';
 			Metadata m = fetch_youtube_metadata(ch_fixes[i].vid);
-			if (g_last_http_error[0])
-				printf("channel %s via %s: %s\n", ch_fixes[i].ch_id, ch_fixes[i].vid, g_last_http_error);
-			else
-				printf("channel %s via %s\n", ch_fixes[i].ch_id, ch_fixes[i].vid);
+			if (quiet < 2) {
+				if (g_last_http_error[0])
+					printf("channel %s via %s: %s\n", ch_fixes[i].ch_id, ch_fixes[i].vid, g_last_http_error);
+				else
+					printf("channel %s via %s\n", ch_fixes[i].ch_id, ch_fixes[i].vid);
+			}
 			time_t now = time(NULL);
 			struct tm *tm = localtime(&now);
 			char ts[32];
@@ -2318,9 +2411,9 @@ int main(int argc, char **argv)
 
 		/* Process channel URLs */
 		for (int ci = 0; ci < nchans; ci++) {
-			printf("Fetching video list from: %s\n", chan_urls[ci]);
+			if (quiet < 2) printf("Fetching video list from: %s\n", chan_urls[ci]);
 			VideoQueue chanq = expand_channel(chan_urls[ci]);
-			printf("Found %d videos\n", chanq.count);
+			if (quiet < 2) printf("Found %d videos\n", chanq.count);
 
 			/* Snapshot IDs so we can look up channel_id after run_batch
 			 * consumes the queue. */
@@ -2334,12 +2427,12 @@ int main(int argc, char **argv)
 
 			filter_already_downloaded(&chanq, db, false);
 			if (chanq.count > 0) {
-				printf("%d videos to process\n", chanq.count);
+				if (quiet < 2) printf("%d videos to process\n", chanq.count);
 				backoff_init(&bo, opt_min_delay, opt_max_backoff,
 					opt_initial_delay, 3, 2);
 				run_batch(&chanq, db, &bo, true, "channel");
 			} else {
-				printf("All videos already downloaded\n");
+				if (quiet < 2) printf("All videos already downloaded\n");
 			}
 
 			/* Mark channel as bulk-downloaded. channel_id lives on the
@@ -2401,9 +2494,11 @@ int main(int argc, char **argv)
 
 	sqlite3_close(db);
 	curl_global_cleanup();
-	if (total_cost > 0)
-		printf("Total API cost: $%.4f\n", total_cost);
-	printf("Database updated: %s\n", db_file);
+	if (quiet < 2) {
+		if (total_cost > 0)
+			printf("Total API cost: $%.4f\n", total_cost);
+		printf("Database updated: %s\n", db_file);
+	}
 	if (browse) {
 		execlp("browse-sqlite3", "browse-sqlite3", db_file, "videos_done", (char *)NULL);
 		perror("browse-sqlite3");
